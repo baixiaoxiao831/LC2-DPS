@@ -21,7 +21,8 @@ foreach($mask in 0..15){
   if(($active -band $mask) -ne $active){continue}
   $levels=[float[]]@(0,0,0,0)
   $resist=[int[]]@(-2,0,3,4)
-  $expect=@()
+  $def=if(!$active){0}elseif($active%2){-3.25}else{20}
+  $expect=@("防御 $def")
   if($active -eq 0){$rate=0;$flat=0;$expect+='0%'}
   elseif($active % 2){$rate=-.2;$flat=8;$expect+=@('易伤20%','固定减8')}
   else{$rate=.325;$flat=-5;$expect+=@('32.5%','固定增5')}
@@ -31,7 +32,7 @@ foreach($mask in 0..15){
    if($active -band (1 -shl $i)){$levels[$i]=.25*($i+1);$count++}
    if($mask -band (1 -shl $i)){$expect+=$logic::Resistance($resist[$i])}
   }
-  $wide=$style::StatusWidth($count,$mask,$resist,$rate,$flat)
+  $wide=$style::StatusWidth($count,$mask,$resist,$rate,$flat,$def)
   $high=$style::StatusHeight($count)
   $state=@{bars=0;bottom=0;right=0;last=0;labels=@();shield=0}
   $pixel=[Action[float,float,float,float,uint32]]{
@@ -47,7 +48,7 @@ foreach($mask in 0..15){
    if($px -lt $state.last -or $px+$pw -gt $wide -or $py -ne 0 -or $ph -ne 21){throw "label bounds $value"}
    $state.last=$px+$pw;$state.labels+=$value
   }
-  $style::DrawStatus($pixel,$label,$levels,$mask,$resist,$rate,$flat)
+  $style::DrawStatus($pixel,$label,$levels,$mask,$resist,$rate,$flat,$def)
   if($state.shield -le 0 -or $state.bars -ne $count -or $state.right -ne $wide -or $state.bottom -ne $high -or ($state.labels -join '|') -cne ($expect -join '|')){throw "layout $mask $active"}
   $cases++
  }
@@ -57,12 +58,12 @@ if($cases -ne 81){throw 'coverage'}
 [void][Reflection.Assembly]::LoadFrom("$env:LC2_GAME_DIR/BepInEx/core/Mono.Cecil.dll")
 $module=[Mono.Cecil.AssemblyDefinition]::ReadAssembly($file).MainModule
 $attr=$module.GetType('LC2Dps.Plugin').CustomAttributes | Where-Object {$_.AttributeType.FullName -eq 'BepInEx.BepInPlugin'}
-if(($attr.ConstructorArguments.Value -join '/') -ne 'lc2.local.dps/LC2 DPS/0.1.42'){throw 'plugin metadata'}
+if(($attr.ConstructorArguments.Value -join '/') -ne 'lc2.local.dps/LC2 DPS/0.1.44'){throw 'plugin metadata'}
 $overlay=$module.GetType('LC2ElementBars.Overlay')
 $read=($overlay.Methods | Where-Object Name -eq 'Read').Body.Instructions -join "`n"
 if($read -notmatch '(?s)GetCurrentHpValue.*ReadDefense.*_attrCounterDic'){throw 'zero buildup ordering'}
 $defense=($overlay.Methods | Where-Object Name -eq 'ReadDefense').Body.Instructions
-if((($defense | Where-Object {$_.OpCode.Name -eq 'ldc.i4'}).Operand -join ',') -ne '2022,2020,4900,2023,2021'){throw 'defense keys'}
+if((($defense | Where-Object {$_.OpCode.Name -eq 'ldc.i4'}).Operand -join ',') -ne '2022,2020,4900,2023,2021,2025'){throw 'defense keys'}
 $refs=@($defense | Where-Object {$_.Operand.DeclaringType.Namespace -eq 'LC2'} | ForEach-Object {$_.Operand.Name})
-if(($refs -join ',') -ne 'GetAttrTypeLevel,GetData,GetData,GetData,GetData,get_TotalMaxReduceDmgRate,GetData'){throw "unexpected game references $refs"}
+if(($refs -join ',') -ne 'GetAttrTypeLevel,GetData,GetData,GetData,GetData,get_TotalMaxReduceDmgRate,GetData,get_StatValueAgent,get_IsDisposed,GetFinalValue'){throw "unexpected game references $refs"}
 'PASS DLL identity, read-only stat calls and before-empty-counter ordering'

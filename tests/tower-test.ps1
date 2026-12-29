@@ -30,6 +30,7 @@ public class TowerTest {
   class Plugin {
     public static Meter Stats=new();
     public static Toggle Show=new();
+    public static Toggle CombatDps=new(){Value=false};
     public static Panel pause=null,bag=null,result=null;
     public static void Fail(string what,Exception e)=>throw new Exception(what,e);
   }
@@ -56,6 +57,43 @@ $body
     if(visible&&!blocked&&!loadingRecap&&players.Count>0)lastRecap?.Drawn(lastLedger,frame,delta);
   }
   void Frames(int count){for(int i=0;i<count;i++)Step();}
+  public void CheckTiming(){
+    var s=Plugin.Stats=new Meter();
+    GlobalManager.StageMgr=new Map();
+    Plugin.Show.Value=true;Plugin.result=Plugin.pause=Plugin.bag=null;
+    Plugin.CombatDps.Value=false;
+    s.OnHitLevel(1);
+    s.Add(2.25,"LOCAL","自己",Channel.Basic,60);
+    s.Add(2.5,"LOCAL","自己",Channel.Skill,40);
+    s.Add(3.24,"P:2","队友 2",Channel.Basic,40);
+    s.Add(3.25,"P:2","队友 2",Channel.Basic,40);
+    s.AddIce("LOCAL","自己",15,false);
+    s.Add(8,"LOCAL","自己",Channel.Basic,0);
+    s.Add(12.25,"LOCAL","自己",Channel.Skill,100);
+    Step();
+    Expect(players[0].rate=="20"&&players[1].rate=="8"&&heading.EndsWith("/ 28 DPS"),"global");
+    Plugin.CombatDps.Value=true;Step(delta:.01f);
+    Expect(s.Room.All.ActiveSeconds==3&&players[0].rate=="100"&&players[1].rate=="40","per-player seconds");
+    Expect(parts[0].rate=="70"&&parts[1].rate=="30"&&summary.EndsWith("2 秒"),"source denominator");
+    Expect(heading.EndsWith("3秒")&&s.Run.Duration==10&&s.Room.All.Total==280&&s.Room.All.Ice==15,"team union");
+    Plugin.CombatDps.Value=false;Step(delta:.01f);
+    Expect(players[0].rate=="20"&&parts[0].rate=="14"&&heading.EndsWith("/ 28 DPS"),"switch back in same room");
+    s.NewRoom();s.NewRoom();s.Add(100,"LOCAL","自己",Channel.Basic,80);
+    s.CompleteBoss();s.Add(100.5,"P:2","队友 2",Channel.Skill,40,true);
+    Plugin.CombatDps.Value=true;Step();
+    Expect(heading=="首领战"&&totals.Contains("DPS 120")&&totals.EndsWith("输出 1 秒"),"boss and late hit");
+    Expect(s.Level.All.ActiveSeconds==4&&s.Run.Actors["LOCAL"].ActiveSeconds==3&&s.Run.Duration==11,"aggregate clocks");
+    Step(false,true);
+    Expect(totals.Contains("DPS 100")&&totals.EndsWith("输出 4 秒"),"run recap");
+    s.Settle();Plugin.result=new Panel();Step();
+    Expect(totals.EndsWith("输出 4 秒")&&heading=="整局结算","results");
+    s.CloseSettlement();Plugin.result=null;s.NewRun();s.OnHitLevel(1);
+    for(int i=0;i<7;i++)s.Add(0,"P:"+i,"player",Channel.Basic,500+i);
+    s.Add(1,"P:7","player",Channel.Skill,50);s.Add(1.5,"P:8","player",Channel.Basic,50);
+    s.Add(10,"P:8","player",Channel.Basic,20);Step();
+    Expect(players.Count==8&&players[7].rate=="60"&&s.Run.All.ActiveSeconds==3,"group union and reset");
+    Plugin.CombatDps.Value=false;
+  }
   public void CheckRecap(bool preferRun,bool settlement){
     var s=Plugin.Stats=new Meter();
     var stage=GlobalManager.StageMgr=new Map();
@@ -163,6 +201,8 @@ $body
 }
 "@
 [LC2Dps.TowerTest]::CheckFooter()
+[LC2Dps.TowerTest]::new().CheckTiming()
+'PASS live DPS switching, second boundaries, team and group unions, sources, recap, final hit, reset'
 foreach($mode in $true,$false){[LC2Dps.TowerTest]::new().Check($mode)}
 foreach($mode in $true,$false){
     foreach($settlement in $true,$false){[LC2Dps.TowerTest]::new().CheckRecap($mode,$settlement)}

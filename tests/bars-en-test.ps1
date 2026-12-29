@@ -19,13 +19,15 @@ try {
    if(!$active){$rate=-1.001;$flat=125;$expect=@('Vuln. 100.1%','Flat -125');$resist=[int[]]@(4,5,6,7)}
    elseif($active%2){$rate=-.2;$flat=-8;$expect=@('Vuln. 20%','Flat +8')}
    else{$rate=.325;$flat=0;$expect=@('32.5%')}
+   $def=if(!$active){30}elseif($active%2){-3.25}else{0}
+   $expect=@("DEF $def")+$expect
    if($mask){$expect+='Status RES'}
    $count=0
    foreach($i in 0..3){
     if($active -band (1 -shl $i)){$levels[$i]=0.5;$count++}
     if($mask -band (1 -shl $i)){$expect+=$logic::Resistance($resist[$i])}
    }
-   $width=$style::StatusWidth($count,$mask,$resist,$rate,$flat)
+   $width=$style::StatusWidth($count,$mask,$resist,$rate,$flat,$def)
    $height=$style::StatusHeight($count)
    $state=@{labels=@();edge=0;bars=0}
    $pixel=[Action[float,float,float,float,uint32]]{
@@ -40,7 +42,7 @@ try {
     $state.labels+=$value
     $measures[$value]=$w
    }
-   $style::DrawStatus($pixel,$print,$levels,$mask,$resist,$rate,$flat)
+   $style::DrawStatus($pixel,$print,$levels,$mask,$resist,$rate,$flat,$def)
    if($state.bars -ne $count -or ($state.labels -join '|') -cne ($expect -join '|')){throw "English status layout $mask/$active"}
    $cases++
   }

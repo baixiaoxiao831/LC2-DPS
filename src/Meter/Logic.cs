@@ -292,6 +292,10 @@ public sealed class Row {
     public string Display;
     public readonly double[] Parts=new double[(int)Channel.Unknown+1];
     public double Total,Ice;
+    // A slot is shared by every actor in the same second of the same room.
+    // Retain the keys so a collapsed group can use their union as well.
+    internal readonly HashSet<long> ActiveSlots=new();
+    public int ActiveSeconds=>ActiveSlots.Count;
     public Row(string key,string display){Key=key;Display=display;}
     public void Add(Channel c,double damage){Parts[(int)c]+=damage;Total+=damage;}
 }
@@ -302,18 +306,28 @@ public sealed class Ledger {
     public Row SelectSource(string key)=>key=="ALL"?All:Actors.GetValueOrDefault(key)??Actors.GetValueOrDefault(Self)??emptySelf;
     public readonly Dictionary<string,Row> Actors=new();
     double first=-1,last,finished;
+    int room;
     int hits,crits;
     public string Crit=>hits==0?"—":Sources.Share(crits,hits);
     public void RecordCrit(bool critical){hits++;if(critical)crits++;}
     public double Duration=>finished+(first<0?0:Math.Max(1,last-first));
     public double Dps(double n)=>n/Math.Max(1,Duration);
-    public void Next(){finished=Duration;first=-1;last=0;}
+    public double Seconds(Row row,bool combat)=>combat?row.ActiveSeconds:Duration;
+    public double Rate(double n,Row row,bool combat)=>n/Math.Max(1,Seconds(row,combat));
+    public void Next(){
+        if(first>=0)room++;
+        finished=Duration;first=-1;last=0;
+    }
     public void Credit(double now,string key,string display,Channel part,double amount){
         if(!double.IsFinite(now)||!double.IsFinite(amount)||amount<=0)return;
         if(first<0)first=now;
         last=Math.Max(last,now);
         if(!Actors.TryGetValue(key,out var row))Actors[key]=row=new(key,display);
         if(key.StartsWith("A:",StringComparison.Ordinal))row.Display=display;
+        // The first positive hit starts the room's 1s buckets. Ice-only
+        // samples and zero/invalid hits never open a bucket.
+        long slot=((long)room<<32)|(uint)Math.Max(0,now-first);
+        row.ActiveSlots.Add(slot);All.ActiveSlots.Add(slot);
         row.Add(part,amount); All.Add(part,amount);
     }
     public void CreditIce(string key,string name,double amount){

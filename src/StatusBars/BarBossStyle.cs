@@ -41,15 +41,17 @@ public static class BossStyle {
  // Layout and format once per sample instead of allocating labels on every repaint.
  internal sealed class Status {
   readonly string[] values=new string[4];
-  string rateText,flatText,resistText;
+  string rateText,flatText,resistText,defText;
   int width,mask;
   uint rateColor;
-  internal void Sample(int enabled,int[] resist,float rate,int flat){
+  internal void Sample(int enabled,int[] resist,float rate,int flat,float def){
    mask=enabled&15;
+   defText=float.IsFinite(def)?T("防御 ","DEF ")+MathF.Round(def,2).ToString("0.##",System.Globalization.CultureInfo.InvariantCulture):null;
    rateText=Logic.Reduction(rate);
    rateColor=rate<0?0xff9b8aff:0xffde91ff;
    flatText=flat==0?null:(flat>0?T("固定减","Flat -"):T("固定增","Flat +"))+Math.Abs((long)flat).ToString(System.Globalization.CultureInfo.InvariantCulture);
    width=4+15+1+TextWidth(rateText)+4;
+   if(defText!=null)width+=4+TextWidth(defText);
    if(flatText!=null)width+=2+TextWidth(flatText);
    if(mask==0)return;
    resistText=T("异常抗性","Status RES");
@@ -66,7 +68,12 @@ public static class BossStyle {
    r(x+2,0,width-4,Header,Ink);r(x,2,width,Header-4,Ink);
    r(x+2,1,width-4,1,0x795272ff);r(x+1,2,width-2,Header-4,0x241d35ff);
    r(x+3,Header-2,width-6,1,0x503450ff);
-   x+=4;Shield(r,x,3);x+=16;
+   x+=4;
+   if(defText!=null){
+    int span=TextWidth(defText);
+    label(x,0,span,Header,defText,0xafe4ffff);x+=span+4;
+   }
+   Shield(r,x,3);x+=16;
    int w=TextWidth(rateText);
    label(x,0,w,Header,rateText,rateColor);x+=w;
    if(flatText!=null){
@@ -85,15 +92,15 @@ public static class BossStyle {
    }
   }
  }
- public static int StatusWidth(int count,int mask,int[] resist,float rate,int flat){
+ public static int StatusWidth(int count,int mask,int[] resist,float rate,int flat,float def=float.NaN){
   var status=new Status();
-  status.Sample(mask,resist,rate,flat);
+  status.Sample(mask,resist,rate,flat,def);
   return status.TotalWidth(count);
  }
  public static int StatusHeight(int count)=>Header+(count>0?2+Height(count):0);
- public static void DrawStatus(Action<float,float,float,float,uint> r,Action<float,float,float,float,string,uint> label,float[] levels,int mask,int[] resist,float rate,int flat){
+ public static void DrawStatus(Action<float,float,float,float,uint> r,Action<float,float,float,float,string,uint> label,float[] levels,int mask,int[] resist,float rate,int flat,float def=float.NaN){
   var status=new Status();
-  status.Sample(mask,resist,rate,flat);
+  status.Sample(mask,resist,rate,flat,def);
   int count=Count(levels);
   status.DrawHeader(r,label,count);
   DrawBars(r,levels,count,status.TotalWidth(count)-Width(count),Header+2);

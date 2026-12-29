@@ -1,8 +1,17 @@
-# LC2 DPS 0.1.42
+# LC2 DPS 0.1.44
 
-[English](#english)
+[English](#english) · [更新日志](CHANGELOG.md#简体中文) · [Changelog](CHANGELOG.md#english)
 
 ## 简体中文
+
+在「模组设置 → DPS 统计 → DPS 计时方式」切换，界面选项需要 ModSettings 0.1.12 或更新版本。也可以直接修改 `BepInEx/config/lc2.local.dps.cfg` 的 `[HUD]` 下的 `CombatDps`。
+
+- **全局 DPS**（默认，`false`）按每间房首次到末次造成伤害的时长累计，每间有伤害的房间至少计 1 秒。
+- **战斗 DPS**（`true`）从每间房首次伤害开始，每秒只要有实际扣血就计 1 秒。个人分别计时，全队同一秒多人命中只算一次。来源明细沿用所选成员的输出秒数。单独积累冰冻不计时。
+
+切换立即重算已有统计。F5 仍切换统计范围，F11 的逐秒伤害曲线保留原始数据。
+
+首领状态条显示目标当前防御值、减伤或易伤、固定减伤与异常抗性。防御值按目标面板读取，个人穿甲不会改变所有人看到的数值。
 
 查看当前房间或整局的伤害统计，按成员展开伤害来源。插件集成了**首领和精英状态条**、元素积累提示和暴击飘字。安装 [ModSettings](https://github.com/baixiaoxiao831/LC2-ModSettings) 后可在游戏内调整显示。
 
@@ -41,6 +50,15 @@ pwsh -NoProfile -File ./build.ps1 -GameDir $env:LC2_GAME_DIR -Test
 本项目为非官方模组，采用 [MIT 许可](LICENSE)。游戏、加载器及其生成的程序集均由本机提供，仓库不包含这些文件。
 
 ## English
+
+Choose **Mod Settings → DPS Meter → DPS timing** with ModSettings 0.1.12 or later. You can also edit `CombatDps` in `[HUD]` in `BepInEx/config/lc2.local.dps.cfg`.
+
+- **Global DPS** (default, `false`) uses the time from the first to the last damaging hit per room, with a one-second minimum for rooms with damage.
+- **Active DPS** (`true`) counts one-second intervals with actual HP loss starting from the first hit in each room. Each player has a separate count. Overlapping hits count once for the team. Source rows use the selected player's seconds. Freeze buildup alone adds no time.
+
+Switching modes recalculates existing stats. F5 still selects the scope. F11 retains the original per-second damage graph.
+
+The boss bar shows current DEF, damage reduction or vulnerability, flat reduction and status resistance. DEF is the target's own stat, before attacker-specific penetration.
 
 Inspect damage by player and source for the current room or the full run. Includes **boss and elite status bars**, elemental buildup and critical hit effects. Install [ModSettings](https://github.com/baixiaoxiao831/LC2-ModSettings) for in-game controls.
 

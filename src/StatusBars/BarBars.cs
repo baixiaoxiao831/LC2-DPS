@@ -134,7 +134,12 @@ public sealed class Overlay:MonoBehaviour {
   float flat=data.GetData(StatValueType.ExReduceDmg,false);
   if(!float.IsFinite(rate)||!float.IsFinite(flat))return;
   t.defense??=new BossStyle.Status();
-  t.defense.Sample(mask,resist,rate,(int)flat);
+  float def=float.NaN;
+  try{
+   var agent=data.StatValueAgent;
+   if(agent!=null&&!agent.IsDisposed)def=agent.GetFinalValue(StatValueType.Def);
+  }catch(Exception e){WarnDefense(e);}
+  t.defense.Sample(mask,resist,rate,(int)flat,def);
   t.hasDefense=true;
  }
  [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]

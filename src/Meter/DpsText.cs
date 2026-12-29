@@ -28,9 +28,10 @@ internal static partial class DpsText {
         if(level)return stage>0?(English?"Stage "+stage+" total":"第"+stage+"关合计"):T("本关合计","Stage total");
         return previous?T("上一场","Last fight"):T("本场","This fight");
     }
-    internal static string Total(string damage,string dps,string time)=>English
-        ?$"DMG {damage}     DPS {dps}     Combat {time}s"
-        :$"总伤 {damage}     DPS {dps}     战斗 {time} 秒";
+    internal static string Mode(bool combat)=>combat?T("战斗DPS","Active DPS"):T("全局DPS","Global DPS");
+    internal static string Total(string damage,string dps,string time,bool combat=false)=>English
+        ?$"DMG {damage}     DPS {dps}     {(combat?"Active":"Combat")} {time}s"
+        :$"总伤 {damage}     DPS {dps}     {(combat?"输出":"战斗")} {time} 秒";
     internal static string Crit(bool room,bool run,string rate)=>
         (room?T("上场暴击率 ","Last crit "):run?T("本局暴击率 ","Run crit "):T("本关暴击率 ","Stage crit "))+rate;
     internal static string Breakdown(string key,string name,bool empty)=>

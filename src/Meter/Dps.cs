@@ -12,14 +12,14 @@ using static LC2Dps.Sources;
 using static LC2Dps.DpsText;
 namespace LC2Dps;
 
-[BepInPlugin("lc2.local.dps","LC2 DPS","0.1.42")]
+[BepInPlugin("lc2.local.dps","LC2 DPS","0.1.44")]
 [BepInDependency("lc2.local.elementbars",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInProcess("LostCastle2.exe")]
 public sealed class Plugin : BasePlugin {
     internal static readonly Meter Stats=new();
     internal static ConfigEntry<float> Scale,Top,Right;
     internal static ConfigEntry<int> CritStyle;
-    internal static ConfigEntry<bool> Show,Run,Bloom,RuneCrit,SourceRows,CritRate,IceColumn,Grip,RecordRuns,Treasures,Footer;
+    internal static ConfigEntry<bool> Show,Run,CombatDps,Bloom,RuneCrit,SourceRows,CritRate,IceColumn,Grip,RecordRuns,Treasures,Footer;
     internal static BepInEx.Logging.ManualLogSource Logger;
     internal static int faults;
     [ThreadStatic] static Hit current;
@@ -50,6 +50,7 @@ public sealed class Plugin : BasePlugin {
         Right=Config.Bind("HUD","Right",26f,"Right margin at 1080p.");
         Show=Config.Bind("HUD","Visible",true,"Show DPS panel. F8 toggles.");
         Run=Config.Bind("HUD","StartInWholeRun",false,"Start in run view. F5 toggles scope.");
+        CombatDps=Config.Bind("HUD","CombatDps",false,"False: global DPS over each room's first-to-last hit interval. True: count only seconds with damage for each actor and the team.");
         if(!Install(typeof(BeHitExecutor_Creature),"DamageProcess",nameof(Begin),nameof(End)))return;
         InstallDirectScope();
         try{ReplayNames.Load(Application.streamingAssetsPath);}
@@ -516,6 +517,8 @@ public sealed class Panel:MonoBehaviour {
     GUIContent measure;
     Font font;
     float refresh;
+    bool combatDps;
+    readonly HashSet<long> otherSeconds=new();
     BossRecap lastRecap;
     bool loadingRecap;
     static readonly Color teal=new(.29f,.89f,.78f),blue=new(.46f,.75f,1),amber=new(1,.72f,.35f),muted=new(.72f,.78f,.84f);
@@ -629,7 +632,8 @@ public sealed class Panel:MonoBehaviour {
             bool level=ledger==stats.Level||ledger==recap?.Stage;
             bool whole=ledger==stats.Run||ledger==stats.Report;
             Status(ledger.All.Total<=0?"waiting for damage":boss?"boss":level?"level":report?"settlement":whole?"run":"room");
-            if(lastLedger==ledger && lastRecap==recap && finalView==report && Time.unscaledTime<refresh)return;
+            if(lastLedger==ledger && lastRecap==recap && finalView==report && combatDps==Plugin.CombatDps.Value && Time.unscaledTime<refresh)return;
+            combatDps=Plugin.CombatDps.Value;
             lastRecap=recap;
             finalView=report;
             refresh=Time.unscaledTime+.2f;
@@ -640,24 +644,32 @@ public sealed class Panel:MonoBehaviour {
             focus=selected.Key;
             var ordered=ledger.Ranking();
             double more=0,moreIce=0;
+            otherSeconds.Clear();
             foreach(var row in ordered){
-                if(players.Count>=7 && row!=selected){more+=row.Total;moreIce+=row.Ice;continue;}
+                if(players.Count>=7 && row!=selected){
+                    more+=row.Total;moreIce+=row.Ice;
+                    if(combatDps)otherSeconds.UnionWith(row.ActiveSlots);
+                    continue;
+                }
                 Color c=row.Key=="?"?amber:row.Key.StartsWith("A:")?blue:teal;
-                players.Add((DpsText.Actor(row.Key,row.Display),Value(row.Total),Value(ledger.Dps(row.Total)),Share(row.Total,ledger.All.Total),IceText(row.Ice,ledger.All.Ice),(float)(row.Total/ledger.All.Total),c,row==selected));
+                players.Add((DpsText.Actor(row.Key,row.Display),Value(row.Total),Value(ledger.Rate(row.Total,row,combatDps)),Share(row.Total,ledger.All.Total),IceText(row.Ice,ledger.All.Ice),(float)(row.Total/ledger.All.Total),c,row==selected));
             }
-            if(more>0||moreIce>0)players.Add((T("其他成员","Others"),Value(more),Value(ledger.Dps(more)),Share(more,ledger.All.Total),IceText(moreIce,ledger.All.Ice),(float)(more/ledger.All.Total),muted,false));
+            if(more>0||moreIce>0)players.Add((T("其他成员","Others"),Value(more),Value(combatDps?more/Math.Max(1,otherSeconds.Count):ledger.Dps(more)),Share(more,ledger.All.Total),IceText(moreIce,ledger.All.Ice),(float)(more/ledger.All.Total),muted,false));
             string title=boss?T("首领战","Boss fight"):DpsText.Scope(finalView&&whole,whole,level,recap?.Number??stats.LevelNumber,stats.Previous);
             bool aggregate=boss||level||whole;
-            totals=aggregate?DpsText.Total(Value(ledger.All.Total),Value(ledger.Dps(ledger.All.Total)),ledger.Duration.ToString("0.#")):null;
-            heading=aggregate?title:title+"  "+Value(ledger.All.Total)+" / "+Value(ledger.Dps(ledger.All.Total))+" DPS";
+            var teamRate=Value(ledger.Rate(ledger.All.Total,ledger.All,combatDps));
+            var teamTime=ledger.Seconds(ledger.All,combatDps).ToString("0.#");
+            totals=aggregate?DpsText.Total(Value(ledger.All.Total),teamRate,teamTime,combatDps):null;
+            heading=aggregate?title:title+"  "+Value(ledger.All.Total)+" / "+teamRate+" DPS"+(combatDps?" · "+teamTime+T("秒","s"):"");
             lastCrit=boss?T("首领战暴击率 ","Boss crit ")+ledger.Crit:
                 DpsText.Crit(!aggregate,whole,aggregate?ledger.Crit:stats.PreviousCrit);
             summary=DpsText.Breakdown(focus,selected.Display,selected.Total==0);
+            if(combatDps&&selected.Total>0)summary+=T(" · 输出 "," · Active ")+selected.ActiveSeconds+T(" 秒","s");
             foreach(int i in Enumerable.Range(0,selected.Parts.Length).OrderByDescending(i=>selected.Parts[i])){
                 double n=selected.Parts[i];
                 if(n<=0)continue;
                 var key=(Channel)i;
-                parts.Add((Label(key),Value(n),Value(ledger.Dps(n)),Share(n,selected.Total),null,(float)(n/selected.Total),key==Channel.Unknown?amber:blue,false));
+                parts.Add((Label(key),Value(n),Value(ledger.Rate(n,selected,combatDps)),Share(n,selected.Total),null,(float)(n/selected.Total),key==Channel.Unknown?amber:blue,false));
             }
         }catch(Exception ex){Recover("snapshot",ex);}
     }
@@ -703,7 +715,7 @@ public sealed class Panel:MonoBehaviour {
             [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
             void Put(float dx,float dy,float w,string s,Color c,GUIStyle style,bool fit=false){
                 int old=0;
-                if(fit&&English&&s!=null){
+                if(fit&&s!=null&&(English||s=="战斗DPS"||s=="全局DPS")){
                     int point=style.fontSize;
                     measure.text=s;
                     float width=style.CalcSize(measure).x;
@@ -733,7 +745,7 @@ public sealed class Panel:MonoBehaviour {
                     Put(232,y0,80,rate,color,end);
                     Put(320,y0,94,share,color,end);
                 }
-                Example(34,T("成员","Player"),T("伤害","Damage"),"DPS",T("伤害占比","Share"),muted);
+                Example(34,T("成员","Player"),T("伤害","Damage"),DpsText.Mode(Plugin.CombatDps.Value),T("伤害占比","Share"),muted);
                 Fill(10,60,328,22,new Color(.27f,.86f,.73f,.22f));
                 Example(60,T("玩家 1","Player 1"),"12.4k","620","75%",teal);
                 Fill(10,85,110,22,new Color(.35f,.6f,1,.25f));
@@ -756,7 +768,7 @@ public sealed class Panel:MonoBehaviour {
                 text.fontSize=oldSize;
             }
             Put(11,29+extra,115,T("成员","Player"),muted,text);
-            Put(132,29+extra,61,T("伤害","DMG"),muted,end);Put(196,29+extra,62,"DPS",muted,end);Put(259,29+extra,60,T("伤害占比","Share"),muted,end);
+            Put(132,29+extra,61,T("伤害","DMG"),muted,end);Put(196,29+extra,62,DpsText.Mode(combatDps),muted,end,true);Put(259,29+extra,60,T("伤害占比","Share"),muted,end);
             var frost=new Color(.58f,.87f,1f);
             if(Plugin.IceColumn.Value)Put(324,29+extra,113,T("冰冻累积（占比）","Freeze (share)"),frost,end,true);
             float py=51+extra;
