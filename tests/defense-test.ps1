@@ -57,7 +57,7 @@ if($cases -ne 81){throw 'coverage'}
 [void][Reflection.Assembly]::LoadFrom("$env:LC2_GAME_DIR/BepInEx/core/Mono.Cecil.dll")
 $module=[Mono.Cecil.AssemblyDefinition]::ReadAssembly($file).MainModule
 $attr=$module.GetType('LC2Dps.Plugin').CustomAttributes | Where-Object {$_.AttributeType.FullName -eq 'BepInEx.BepInPlugin'}
-if(($attr.ConstructorArguments.Value -join '/') -ne 'lc2.local.dps/LC2 DPS/0.1.41'){throw 'plugin metadata'}
+if(($attr.ConstructorArguments.Value -join '/') -ne 'lc2.local.dps/LC2 DPS/0.1.42'){throw 'plugin metadata'}
 $overlay=$module.GetType('LC2ElementBars.Overlay')
 $read=($overlay.Methods | Where-Object Name -eq 'Read').Body.Instructions -join "`n"
 if($read -notmatch '(?s)GetCurrentHpValue.*ReadDefense.*_attrCounterDic'){throw 'zero buildup ordering'}

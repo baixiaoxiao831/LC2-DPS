@@ -12,7 +12,7 @@ using static LC2Dps.Sources;
 using static LC2Dps.DpsText;
 namespace LC2Dps;
 
-[BepInPlugin("lc2.local.dps","LC2 DPS","0.1.41")]
+[BepInPlugin("lc2.local.dps","LC2 DPS","0.1.42")]
 [BepInDependency("lc2.local.elementbars",BepInDependency.DependencyFlags.SoftDependency)]
 [BepInProcess("LostCastle2.exe")]
 public sealed class Plugin : BasePlugin {
@@ -219,12 +219,15 @@ public sealed class Plugin : BasePlugin {
     static int clearedFrame=-1;
     public static void ClearRoom(){
         clearedFrame=Time.frameCount;Stats.Clear();Recorder.Clear(false);
+        CheckBossClear();
+    }
+    static void CheckBossClear(){
         try{
             var room=GlobalManager.StageMgr?.CurRoom;
-            if(room && room.RoomType is RoomType.Boss or RoomType.Boss_Nightmare)Stats.CompleteLevel();
+            if(room && room.RoomType is RoomType.Boss or RoomType.Boss_Nightmare)Stats.CompleteBoss();
         }catch(Exception e){Fail("boss room",e);}
     }
-    public static void LevelEnd(){Recorder.Clear(true);clearedFrame=Time.frameCount;Stats.CompleteLevel();}
+    public static void LevelEnd(){Recorder.Clear(true);clearedFrame=Time.frameCount;Stats.CompleteLevel();CheckBossClear();}
     internal static GameSettlementUI result;
     public static void Settlement(GameSettlementUI __instance){
         CritBloom.ResetBursts();
@@ -513,6 +516,8 @@ public sealed class Panel:MonoBehaviour {
     GUIContent measure;
     Font font;
     float refresh;
+    BossRecap lastRecap;
+    bool loadingRecap;
     static readonly Color teal=new(.29f,.89f,.78f),blue=new(.46f,.75f,1),amber=new(1,.72f,.35f),muted=new(.72f,.78f,.84f);
     readonly List<(string label,string total,string rate,string pct,string ice,float amount,Color tint,bool chosen)> players=new(),parts=new();
     string heading,summary,lastCrit,totals;
@@ -570,8 +575,12 @@ public sealed class Panel:MonoBehaviour {
         var stats=Plugin.Stats;
         bool report=stats.Report!=null;
         int towerLevel=0;
+        loadingRecap=false;
         try{
             var stage=report||stats.Closed?null:GlobalManager.StageMgr;
+            loadingRecap=!report&&stats.Recap!=null&&(stage==null||stage.LoadingStage);
+            if(!report&&!loadingRecap&&stats.Recap?.LeftRoom==true&&stage?.CurRoom?.CurRoomStatus==Stage.RoomStatus.Battle)
+                stats.ResumeCombat();
             bool tower=!report&&!stats.Closed&&(stage!=null&&stage.CurScenario==Scenario.MageTower
                 ||inTower&&(stage==null||stage.LoadingStage));
             if(tower&&stage!=null&&!stage.LoadingStage&&stage.CurRoom!=null)towerLevel=(int)stage.CurStageLevel;
@@ -579,14 +588,21 @@ public sealed class Panel:MonoBehaviour {
                 inTower=tower;
                 players.Clear();parts.Clear();lastLedger=null;focus=Ledger.Self;refresh=0;
             }
-        }catch(Exception ex){Recover("tower scope",ex);return;}
+        }catch(Exception ex){Recover("combat scope",ex);return;}
         var ledger=stats.HudView(run,inTower,towerLevel);
+        var recap=stats.Recap;
+        if(recap!=null&&ledger!=null)ledger=recap.Current;
         if(!keyError){
             try{
                 var keys=UnityEngine.InputSystem.Keyboard.current;
                 if(keys!=null && keys.f8Key.wasPressedThisFrame)Plugin.Show.Value=visible=!visible;
-                if(!report&&!inTower&&keys!=null&&keys.f5Key.wasPressedThisFrame){
-                    run=!run;focus=Ledger.Self;refresh=0;ledger=stats.View(run);
+                if(!inTower&&keys!=null&&keys.f5Key.wasPressedThisFrame){
+                    if(recap!=null&&ledger!=recap.Run){
+                        recap.Skip();ledger=recap.Run;
+                    }else if(!report){
+                        stats.EndRecap();recap=null;
+                        run=ledger!=stats.Run;ledger=stats.View(run);
+                    }
                 }
                 if(visible && ledger!=null && keys!=null && keys.f4Key.wasPressedThisFrame){
                     var actors=ledger.Ranking();
@@ -609,8 +625,12 @@ public sealed class Panel:MonoBehaviour {
                 CheckPickup();
             }
             if(blocked){Status(report?"waiting for result":"pickup/treasure");return;}
-            Status(ledger.All.Total<=0?"waiting for damage":report?"settlement":ledger==stats.Run?"run":ledger==stats.Level?"level":"room");
-            if(lastLedger==ledger && finalView==report && Time.unscaledTime<refresh)return;
+            bool boss=recap!=null&&ledger==recap.Boss;
+            bool level=ledger==stats.Level||ledger==recap?.Stage;
+            bool whole=ledger==stats.Run||ledger==stats.Report;
+            Status(ledger.All.Total<=0?"waiting for damage":boss?"boss":level?"level":report?"settlement":whole?"run":"room");
+            if(lastLedger==ledger && lastRecap==recap && finalView==report && Time.unscaledTime<refresh)return;
+            lastRecap=recap;
             finalView=report;
             refresh=Time.unscaledTime+.2f;
             players.Clear();parts.Clear();
@@ -626,11 +646,12 @@ public sealed class Panel:MonoBehaviour {
                 players.Add((DpsText.Actor(row.Key,row.Display),Value(row.Total),Value(ledger.Dps(row.Total)),Share(row.Total,ledger.All.Total),IceText(row.Ice,ledger.All.Ice),(float)(row.Total/ledger.All.Total),c,row==selected));
             }
             if(more>0||moreIce>0)players.Add((T("其他成员","Others"),Value(more),Value(ledger.Dps(more)),Share(more,ledger.All.Total),IceText(moreIce,ledger.All.Ice),(float)(more/ledger.All.Total),muted,false));
-            string title=DpsText.Scope(finalView,ledger==stats.Run,ledger==stats.Level,stats.LevelNumber,stats.Previous);
-            bool aggregate=ledger!=stats.Room;
+            string title=boss?T("首领战","Boss fight"):DpsText.Scope(finalView&&whole,whole,level,recap?.Number??stats.LevelNumber,stats.Previous);
+            bool aggregate=boss||level||whole;
             totals=aggregate?DpsText.Total(Value(ledger.All.Total),Value(ledger.Dps(ledger.All.Total)),ledger.Duration.ToString("0.#")):null;
             heading=aggregate?title:title+"  "+Value(ledger.All.Total)+" / "+Value(ledger.Dps(ledger.All.Total))+" DPS";
-            lastCrit=DpsText.Crit(ledger==stats.Room,finalView||ledger==stats.Run,ledger==stats.Room?stats.PreviousCrit:ledger.Crit);
+            lastCrit=boss?T("首领战暴击率 ","Boss crit ")+ledger.Crit:
+                DpsText.Crit(!aggregate,whole,aggregate?ledger.Crit:stats.PreviousCrit);
             summary=DpsText.Breakdown(focus,selected.Display,selected.Total==0);
             foreach(int i in Enumerable.Range(0,selected.Parts.Length).OrderByDescending(i=>selected.Parts[i])){
                 double n=selected.Parts[i];
@@ -754,6 +775,7 @@ public sealed class Panel:MonoBehaviour {
             }
             if(Plugin.Footer.Value)Put(11,py,410,DpsText.Footer(finalView,inTower),muted,text,true);
             Placement.Draw(rect,text);
+            if(!editing&&!loadingRecap)lastRecap?.Drawn(lastLedger,Time.frameCount,Time.unscaledDeltaTime);
         }catch(Exception ex){Placement.Close();Recover("draw",ex);}finally{GUI.color=previous;}
     }
 }

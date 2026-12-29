@@ -323,6 +323,27 @@ public sealed class Ledger {
     }
     public Row[] Ranking()=>Actors.Values.OrderByDescending(x=>x.Total).ToArray();
 }
+// Keep the ledgers by reference. The killing hit may be credited after the
+// clear callback, and the next run can preload while results are still open.
+internal sealed class BossRecap {
+    internal readonly Ledger Boss,Stage,Run;
+    internal readonly int Number;
+    internal bool LeftRoom;
+    const double Seconds=15;
+    double shown;
+    int lastFrame=-2;
+    internal BossRecap(Meter meter){
+        Boss=meter.Room;Stage=meter.Level;Run=meter.Run;Number=meter.LevelNumber;
+    }
+    internal Ledger Current=>shown<Seconds?Boss:shown<2*Seconds?Stage:Run;
+    internal void Skip()=>shown=2*Seconds;
+    internal void Drawn(Ledger ledger,int frame,float delta){
+        if(ledger!=Current||ledger==Run||frame==lastFrame)return;
+        // No time spent in a hidden HUD, replay, loading gap or menu.
+        if(frame==lastFrame+1 && delta>0 && delta<=.5f)shown+=delta;
+        lastFrame=frame;
+    }
+}
 public sealed class Meter {
     public Ledger Room=new(),Level=new(),Run=new();
     public int LevelNumber {get;private set;}
@@ -331,6 +352,7 @@ public sealed class Meter {
     public bool Closed {get;private set;}
     // A camp preload may start another round before the final UI closes.
     public Ledger Report {get;private set;}
+    internal BossRecap Recap {get;private set;}
     public Ledger View(bool run)=>Report??(run?Run:LevelDone?Level:Room);
     // The tower is optional. During entry Room can still belong to the
     // castle boss until the first tower sample, so do not present it yet.
@@ -340,13 +362,16 @@ public sealed class Meter {
     }
     public void BeginRound(){
         var displayed=Report;
+        var recap=Recap;
         NewRun();
         Report=displayed;
+        if(displayed!=null&&recap?.Run==displayed)Recap=recap;
     }
     public void OnHitLevel(int number){
         if(number<=0)return;
         Settling=Closed=false;
         if(LevelNumber>0 && number!=LevelNumber){
+            Recap=null;
             NewRoom();
             Level=new();
             LevelDone=false;
@@ -354,12 +379,24 @@ public sealed class Meter {
         LevelNumber=number;
     }
     public void CompleteLevel(){LevelDone=true;Clear();}
+    internal void CompleteBoss(){
+        CompleteLevel();
+        if(Recap?.Boss!=Room)Recap=new BossRecap(this);
+    }
+    internal void EndRecap()=>Recap=null;
+    internal void ResumeCombat(){
+        if(Recap==null||!Recap.LeftRoom||Report!=null)return;
+        Recap=null;
+        // NewRoom has already closed both duration counters. Prepare an
+        // empty live room even if its very first hit will also clear it.
+        Room=new();Previous=false;LevelDone=false;
+    }
     public void Settle(){
         // Unity may set up and hide the results UI while loading a new run.
         if(Run.All.Total<=0)return;
         Report=Run;Settling=true;Closed=false;
     }
-    public void CloseSettlement(){Report=null;if(Settling){Settling=false;Closed=true;}}
+    public void CloseSettlement(){if(Report!=null)Recap=null;Report=null;if(Settling){Settling=false;Closed=true;}}
     public bool Previous {get;private set;}
     public string PreviousCrit {get;private set;}="—";
     public void Clear(){
@@ -368,6 +405,7 @@ public sealed class Meter {
     }
     public void AddIce(string key,string name,double amount,bool closing){
         if(!double.IsFinite(amount)||amount<=0||Closed||Report!=null)return;
+        if(!closing)Recap=null;
         if(Previous&&!closing){Room=new();Previous=false;Run.Next();Level.Next();LevelDone=false;}
         Room.CreditIce(key,name,amount);Level.CreditIce(key,name,amount);Run.CreditIce(key,name,amount);
         if(closing)Clear();
@@ -376,6 +414,7 @@ public sealed class Meter {
     public void Add(double now,string key,string display,Channel part,double amount,bool closing)=>Add(now,key,display,part,amount,closing,null);
     public void Add(double now,string key,string display,Channel part,double amount,bool closing,bool? critical){
         if(!double.IsFinite(now)||!double.IsFinite(amount)||amount<=0)return;
+        if(!closing)Recap=null;
         // Only the combat hook admits damage. UI callbacks must never veto it.
         if(!closing || Report!=Run)Report=null;
         if(!closing||Closed){Closed=false;Settling=false;}
@@ -386,6 +425,9 @@ public sealed class Meter {
         Room.Credit(now,key,display,part,amount); Level.Credit(now,key,display,part,amount); Run.Credit(now,key,display,part,amount);
         if(closing)Clear();
     }
-    public void NewRoom(){Clear();Run.Next();Level.Next();}
-    public void NewRun(){Report=null;Run=new();Level=new();Room=new();Previous=false;LevelNumber=0;LevelDone=Settling=Closed=false;PreviousCrit="—";}
+    public void NewRoom(){
+        if(Recap!=null)Recap.LeftRoom=true;
+        Clear();Run.Next();Level.Next();
+    }
+    public void NewRun(){Recap=null;Report=null;Run=new();Level=new();Room=new();Previous=false;LevelNumber=0;LevelDone=Settling=Closed=false;PreviousCrit="—";}
 }

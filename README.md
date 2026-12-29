@@ -1,10 +1,12 @@
-# LC2 DPS 0.1.41
+# LC2 DPS 0.1.42
 
 [English](#english)
 
 ## 简体中文
 
 查看当前房间或整局的伤害统计，按成员展开伤害来源。插件集成了**首领和精英状态条**、元素积累提示和暴击飘字。安装 [ModSettings](https://github.com/baixiaoxiao831/LC2-ModSettings) 后可在游戏内调整显示。
+
+击败首领后，面板依次显示首领战 15 秒、本关合计 15 秒，然后停在整局统计。隐藏面板或查看背包、宝藏和战斗回顾时暂停计时。下一场战斗会恢复原来的统计模式。主堡可按 F5 跳到整局。
 
 **请友善使用。** 数据适合复盘自己的配装和团队配合。联机时部分伤害来源信息可能缺失，请勿用统计结果指责队友。
 
@@ -41,6 +43,8 @@ pwsh -NoProfile -File ./build.ps1 -GameDir $env:LC2_GAME_DIR -Test
 ## English
 
 Inspect damage by player and source for the current room or the full run. Includes **boss and elite status bars**, elemental buildup and critical hit effects. Install [ModSettings](https://github.com/baixiaoxiao831/LC2-ModSettings) for in-game controls.
+
+After defeating a boss, the meter shows the boss fight for 15 seconds, the stage total for 15 seconds, then the full run. Hiding the HUD or opening inventory, treasure selection or run history pauses the timer. The next fight restores your previous mode. In the castle, press F5 to skip to the full run.
 
 **Please use the meter kindly.** Review your build and team coordination. Co-op events may lack source details, so avoid using these numbers to blame teammates.
 
